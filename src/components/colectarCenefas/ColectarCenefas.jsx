@@ -24,6 +24,28 @@ const extraerCantidadMinima = (texto = "") => {
   return m ? m[1] : "2";
 };
 
+const esPackPorDescripcion = (desc = "") =>
+  /(^|\s)PACK(\s|$|\s?X\s?\d+)/i.test(desc);
+
+const esPack = (item) =>
+  item?.tipoPresentacion === "pack" ||
+  item?.itemPresentacion === 2 ||
+  item?.itemPresentacion === 3 ||
+  esPackPorDescripcion(item?.articulo || item?.descripcion || "");
+
+const cantUnidadesDe = (item) => {
+  const n = Number(item?.cantUnidades);
+  return Number.isFinite(n) && n > 0 ? n : 1;
+};
+
+const describirPresentacion = (item) => {
+  if (esPack(item)) {
+    const cant = cantUnidadesDe(item);
+    return cant > 1 ? `Bulto / Pack x${cant}` : "Bulto / Pack";
+  }
+  return "Unidad";
+};
+
 const mapearACenefa = (item, tipoCenefa) => {
   const precioAntes = Number(item.precio5 ?? item.precio ?? 0);
   const precioAhora = Number(item.precioFinal ?? 0);
@@ -42,7 +64,7 @@ const mapearACenefa = (item, tipoCenefa) => {
       precioAhora: formatoPrecio(precioAhora),
       codigo: item.idArticulo || item.id || item.codigo || "",
       ean: item.scanner || item.ean || "",
-      
+
       // 🌟 Mapeo exacto para el Tipo 5 usando tu objeto JSON
       precioRegular: formatoPrecio(precioAhora > 0 ? precioAhora : precioAntes),
       precioCondicion: tieneCondicion ? formatoPrecio(precioCondicionVal) : formatoPrecio(precioAhora),
@@ -76,6 +98,10 @@ const ColectarCenefas = () => {
   const [items, setItems] = useState([]);
   const [toasts, setToasts] = useState([]);
   const [confirmarVaciar, setConfirmarVaciar] = useState(false);
+
+  // 🌟 Opciones cuando un código interno tiene más de una presentación (Unidad / Bulto)
+  const [opcionesPresentacion, setOpcionesPresentacion] = useState([]);
+  const [presentacionElegida, setPresentacionElegida] = useState("");
 
   const inputRef = useRef(null);
 
@@ -148,6 +174,38 @@ const ColectarCenefas = () => {
     if (!cargandoCache && cache) inputRef.current?.focus();
   }, [cargandoCache, cache]);
 
+  // ---------- Agregar Producto Concreto ----------
+  const agregarProductoALista = useCallback(
+    (prod) => {
+      const existente = items.find(
+        (i) => i.scanner === prod.scanner && !i.error
+      );
+
+      if (existente) {
+        setItems((prev) =>
+          prev.map((i) =>
+            i.scanner === prod.scanner && !i.error
+              ? { ...i, cantidad: Math.min((i.cantidad || 1) + 1, CANTIDAD_MAX) }
+              : i
+          )
+        );
+        pushToast(
+          "info",
+          "Cantidad aumentada",
+          `${existente.articulo} (${describirPresentacion(existente)})`
+        );
+      } else {
+        setItems((prev) => [...prev, { ...prod, cantidad: 1 }]);
+        pushToast(
+          "success",
+          "Agregado",
+          `${prod.articulo} · ${describirPresentacion(prod)}`
+        );
+      }
+    },
+    [items, pushToast]
+  );
+
   // ---------- Búsqueda y Agregar Producto ----------
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -159,39 +217,31 @@ const ColectarCenefas = () => {
       return;
     }
 
-    // Verificar si ya existe en la lista de escaneados
-    const existente = items.find(
-      (i) => (i.scanner === codigo || String(i.idArticulo) === codigo) && !i.error
-    );
+    setOpcionesPresentacion([]);
+    setPresentacionElegida("");
 
-    if (existente) {
-      setItems((prev) =>
-        prev.map((i) =>
-          (i.scanner === codigo || String(i.idArticulo) === codigo) && !i.error
-            ? { ...i, cantidad: Math.min((i.cantidad || 1) + 1, CANTIDAD_MAX) }
-            : i
-        )
-      );
-      pushToast("info", "Cantidad aumentada", `${existente.articulo}`);
+    const listaValores = Array.isArray(cache.items)
+      ? cache.items
+      : Object.values(cache.items || {});
+
+    // 1. Si coincide exacto con un scanner / PLU, agrega directo
+    const prodPorScanner =
+      (!Array.isArray(cache.items) && cache.items[codigo]) ||
+      listaValores.find((p) => String(p.scanner) === codigo);
+
+    if (prodPorScanner) {
+      agregarProductoALista(prodPorScanner);
       setCodigoInput("");
       inputRef.current?.focus();
       return;
     }
 
-    // Búsqueda flexible en la estructura de items
-    let prod = cache.items[codigo];
+    // 2. Buscar todas las presentaciones asociadas al código interno (idArticulo)
+    const coincidenciasInternas = listaValores.filter(
+      (p) => String(p.idArticulo) === codigo
+    );
 
-    if (!prod && typeof cache.items === "object") {
-      const listaValores = Array.isArray(cache.items)
-        ? cache.items
-        : Object.values(cache.items);
-
-      prod = listaValores.find(
-        (p) => String(p.scanner) === codigo || String(p.idArticulo) === codigo
-      );
-    }
-
-    if (!prod) {
+    if (coincidenciasInternas.length === 0) {
       setItems((prev) => [
         ...prev,
         {
@@ -203,10 +253,50 @@ const ColectarCenefas = () => {
         },
       ]);
       pushToast("error", "No encontrado", `El código ${codigo} no existe`);
-    } else {
-      setItems((prev) => [...prev, { ...prod, cantidad: 1 }]);
-      pushToast("success", "Agregado", prod.articulo);
+      setCodigoInput("");
+      inputRef.current?.focus();
+      return;
     }
+
+    if (coincidenciasInternas.length === 1) {
+      agregarProductoALista(coincidenciasInternas[0]);
+      setCodigoInput("");
+      inputRef.current?.focus();
+      return;
+    }
+
+    // 3. Múltiples presentaciones (Unidad / Bulto): ordenamos unidad primero
+    const ordenadas = [...coincidenciasInternas].sort((a, b) => {
+      const aPack = esPack(a) ? 1 : 0;
+      const bPack = esPack(b) ? 1 : 0;
+      return aPack - bPack;
+    });
+
+    setOpcionesPresentacion(ordenadas);
+    setPresentacionElegida(ordenadas[0].scanner);
+    pushToast(
+      "info",
+      "Elegí la presentación",
+      `El código ${codigo} tiene ${ordenadas.length} opciones (unidad / bulto)`
+    );
+  };
+
+  const confirmarPresentacionSeleccionada = () => {
+    const elegida = opcionesPresentacion.find(
+      (p) => String(p.scanner) === String(presentacionElegida)
+    );
+    if (!elegida) return;
+
+    agregarProductoALista(elegida);
+    setOpcionesPresentacion([]);
+    setPresentacionElegida("");
+    setCodigoInput("");
+    inputRef.current?.focus();
+  };
+
+  const cancelarSelectorPresentacion = () => {
+    setOpcionesPresentacion([]);
+    setPresentacionElegida("");
     setCodigoInput("");
     inputRef.current?.focus();
   };
@@ -368,7 +458,7 @@ const ColectarCenefas = () => {
       <form onSubmit={handleSubmit} className={styles.scanPanel}>
         <div className={styles.scanGroup}>
           <label className={styles.scanLabel} htmlFor="scanner-input">
-            Escaneá o escribí el código de barras
+            Escaneá o escribí el código de barras o número interno
           </label>
           <input
             id="scanner-input"
@@ -376,7 +466,7 @@ const ColectarCenefas = () => {
             type="text"
             value={codigoInput}
             onChange={(e) => setCodigoInput(e.target.value)}
-            placeholder="Esperando lectura del scanner..."
+            placeholder="Esperando lectura del scanner o código interno..."
             className={styles.scanInput}
             autoComplete="off"
           />
@@ -389,6 +479,42 @@ const ColectarCenefas = () => {
           Agregar
         </button>
       </form>
+
+      {/* 🌟 DESPLEGABLE PARA ELEGIR UNIDAD O BULTO/PACK */}
+      {opcionesPresentacion.length > 1 && (
+        <div className={styles.presentacionPanel}>
+          <span className={styles.presentacionLabel}>
+            Seleccioná presentación ({opcionesPresentacion[0]?.articulo}):
+          </span>
+          <select
+            value={presentacionElegida}
+            onChange={(e) => setPresentacionElegida(e.target.value)}
+            className={styles.presentacionSelect}
+          >
+            {opcionesPresentacion.map((op) => (
+              <option key={op.scanner} value={op.scanner}>
+                {describirPresentacion(op)} — Scanner {op.scanner} (${formatoPrecio(op.precioFinal)})
+              </option>
+            ))}
+          </select>
+          <div className={styles.presentacionActions}>
+            <button
+              type="button"
+              className={styles.btnPrimary}
+              onClick={confirmarPresentacionSeleccionada}
+            >
+              Confirmar
+            </button>
+            <button
+              type="button"
+              className={styles.btnGhost}
+              onClick={cancelarSelectorPresentacion}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ---------- CABECERA LISTA ---------- */}
       <div className={styles.listHeader}>

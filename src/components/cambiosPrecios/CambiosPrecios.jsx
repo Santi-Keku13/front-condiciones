@@ -18,7 +18,8 @@ function CambiosPrecios({
   cargando, 
   error, 
   onOpenModal,
-  sucursalActual = 'ACCESO'
+  sucursalActual = 'ACCESO',
+  onFechaChange
 }) {
   const [busquedaPrecios, setBusquedaPrecios] = useState('');
   const [fechaFiltroPrecio, setFechaFiltroPrecio] = useState(new Date().toISOString().substring(0, 10));
@@ -34,7 +35,6 @@ function CambiosPrecios({
   const [filtroSubFamilia, setFiltroSubFamilia] = useState('TODOS');
 
   // --- NUEVOS ESTADOS: SELECCIÓN Y CANTIDADES PARA IMPRESIÓN ---
-  // Estructura: { [IDArticulo]: { seleccionado: boolean, cantidad: number } }
   const [configImpresion, setConfigImpresion] = useState({});
 
   const [paginaActual, setPaginaActual] = useState(1);
@@ -69,27 +69,80 @@ function CambiosPrecios({
     return map;
   }, [datosCondiciones]);
 
-  // --- EXTRACCIÓN DE OPCIONES PARA DROPDOWNS ---
-  const opcionesFiltros = useMemo(() => {
-    const listas = new Set();
-    const deptos = new Set();
-    const familias = new Set();
-    const subFamilias = new Set();
+  // 📅 CAMBIOS DE LA FECHA SELECCIONADA (base para listas, deptos, familias y subfamilias)
+  const cambiosDeFecha = useMemo(() => {
+    if (!Array.isArray(datosPrecios)) return [];
+    if (!fechaFiltroPrecio) return datosPrecios;
 
-    datosPrecios.forEach(item => {
-      if (item.Lista) listas.add(item.Lista);
+    return datosPrecios.filter(
+      item => item.FechaPrecio && item.FechaPrecio.substring(0, 10) === fechaFiltroPrecio
+    );
+  }, [datosPrecios, fechaFiltroPrecio]);
+
+  // --- EXTRACCIÓN DE OPCIONES SEGÚN LOS CAMBIOS DE LA FECHA SELECCIONADA ---
+  const opcionesFiltros = useMemo(() => {
+    const baseFecha = cambiosDeFecha;
+
+    const listas = new Set();
+    baseFecha.forEach(item => {
+      if (item.Lista !== undefined && item.Lista !== null && item.Lista !== '') {
+        listas.add(item.Lista);
+      }
+    });
+
+    const baseListas = listasSeleccionadas.length > 0
+      ? baseFecha.filter(item => item.Lista && listasSeleccionadas.includes(item.Lista.toString()))
+      : baseFecha;
+
+    const deptos = new Set();
+    baseListas.forEach(item => {
       if (item.Departamento) deptos.add(item.Departamento);
+    });
+
+    const baseDepto = filtroDepto !== 'TODOS'
+      ? baseListas.filter(item => item.Departamento === filtroDepto)
+      : baseListas;
+
+    const familias = new Set();
+    baseDepto.forEach(item => {
       if (item.Familia) familias.add(item.Familia);
+    });
+
+    const baseFamilia = filtroFamilia !== 'TODOS'
+      ? baseDepto.filter(item => item.Familia === filtroFamilia)
+      : baseDepto;
+
+    const subFamilias = new Set();
+    baseFamilia.forEach(item => {
       if (item.SubFamilia) subFamilias.add(item.SubFamilia);
     });
 
     return {
-      listas: Array.from(listas).sort((a, b) => a - b),
-      deptos: Array.from(deptos).sort(),
-      familias: Array.from(familias).sort(),
-      subFamilias: Array.from(subFamilias).sort()
+      listas: Array.from(listas).sort((a, b) => Number(a) - Number(b) || String(a).localeCompare(String(b))),
+      deptos: Array.from(deptos).sort((a, b) => String(a).localeCompare(String(b))),
+      familias: Array.from(familias).sort((a, b) => String(a).localeCompare(String(b))),
+      subFamilias: Array.from(subFamilias).sort((a, b) => String(a).localeCompare(String(b)))
     };
-  }, [datosPrecios]);
+  }, [cambiosDeFecha, listasSeleccionadas, filtroDepto, filtroFamilia]);
+
+  // Si cambia la fecha o un filtro padre y la opción seleccionada ya no existe en esa fecha, la resetea a 'TODOS'
+  useEffect(() => {
+    if (filtroDepto !== 'TODOS' && !opcionesFiltros.deptos.includes(filtroDepto)) {
+      setFiltroDepto('TODOS');
+    }
+  }, [filtroDepto, opcionesFiltros.deptos]);
+
+  useEffect(() => {
+    if (filtroFamilia !== 'TODOS' && !opcionesFiltros.familias.includes(filtroFamilia)) {
+      setFiltroFamilia('TODOS');
+    }
+  }, [filtroFamilia, opcionesFiltros.familias]);
+
+  useEffect(() => {
+    if (filtroSubFamilia !== 'TODOS' && !opcionesFiltros.subFamilias.includes(filtroSubFamilia)) {
+      setFiltroSubFamilia('TODOS');
+    }
+  }, [filtroSubFamilia, opcionesFiltros.subFamilias]);
 
   const handleToggleLista = (listaValue) => {
     const strValue = listaValue.toString();
@@ -104,14 +157,10 @@ function CambiosPrecios({
     setListasSeleccionadas([]);
   };
 
-  // --- FILTRADO DE TABLA CON JERARQUÍA DE LISTAS POR SUCURSAL ---
+  // --- FILTRADO DE TABLA ---
   const datosFiltradosYPagina = useMemo(() => {
-    let res = [...datosPrecios];
+    let res = [...cambiosDeFecha];
     const termino = busquedaPrecios.toLowerCase().trim();
-
-    if (fechaFiltroPrecio) {
-      res = res.filter(i => i.FechaPrecio && i.FechaPrecio.substring(0, 10) === fechaFiltroPrecio);
-    }
 
     if (listasSeleccionadas.length > 0) {
       res = res.filter(i => i.Lista && listasSeleccionadas.includes(i.Lista.toString()));
@@ -135,50 +184,21 @@ function CambiosPrecios({
       );
     }
 
-    const ordenPrioridades = PRIORIDADES_SUCURSAL[sucursalActual.toUpperCase()] || [14, 12, 5];
-    const productosAgrupados = new Map();
-
-    res.forEach(item => {
-      const idArticulo = String(item.IDArticulo).trim();
-      const listaActual = Number(item.Lista);
-
-      if (!productosAgrupados.has(idArticulo)) {
-        productosAgrupados.set(idArticulo, item);
-      } else {
-        const itemExistente = productosAgrupados.get(idArticulo);
-        const listaExistente = Number(itemExistente.Lista);
-
-        const prioridadActual = ordenPrioridades.indexOf(listaActual);
-        const prioridadExistente = ordenPrioridades.indexOf(listaExistente);
-
-        if (prioridadActual !== -1) {
-          if (prioridadExistente === -1 || prioridadActual < prioridadExistente) {
-            productosAgrupados.set(idArticulo, item);
-          }
-        }
-      }
-    });
-
-    const resDeduplicado = Array.from(productosAgrupados.values());
-
-    const total = resDeduplicado.length;
-    const paginados = resDeduplicado.slice((paginaActual - 1) * filasPorPagina, paginaActual * filasPorPagina);
+    const total = res.length;
+    const paginados = res.slice((paginaActual - 1) * filasPorPagina, paginaActual * filasPorPagina);
     
-    return { total, paginados, todosFiltrados: resDeduplicado };
+    return { total, paginados, todosFiltrados: res };
   }, [
-    datosPrecios, 
+    cambiosDeFecha,
     busquedaPrecios, 
-    fechaFiltroPrecio, 
     listasSeleccionadas, 
     filtroDepto, 
     filtroFamilia, 
     filtroSubFamilia, 
-    paginaActual, 
-    sucursalActual
+    paginaActual
   ]);
 
   // --- SINCRONIZAR CONFIGURACIÓN DE IMPRESIÓN CUANDO CAMBIAN LOS DATOS FILTRADOS ---
-  // Por defecto, todos los productos filtrados aparecen tildados con cantidad 1 (si no fueron modificados antes)
   useEffect(() => {
     setConfigImpresion(prev => {
       const nuevoEstado = { ...prev };
@@ -186,8 +206,9 @@ function CambiosPrecios({
 
       datosFiltradosYPagina.todosFiltrados.forEach(item => {
         const id = String(item.IDArticulo).trim();
-        if (!nuevoEstado[id]) {
-          nuevoEstado[id] = { seleccionado: true, cantidad: 1 };
+        const uniqueId = `${id}-${item.Lista}`; 
+        if (!nuevoEstado[uniqueId]) {
+          nuevoEstado[uniqueId] = { seleccionado: true, cantidad: 1 };
           huboCambios = true;
         }
       });
@@ -197,25 +218,23 @@ function CambiosPrecios({
   }, [datosFiltradosYPagina.todosFiltrados]);
 
   // --- HANDLERS DE SELECCIÓN Y CANTIDAD ---
-  const handleToggleItemImpresion = (idArticulo) => {
-    const id = String(idArticulo).trim();
+  const handleToggleItemImpresion = (idUnico) => {
     setConfigImpresion(prev => {
-      const actual = prev[id] || { seleccionado: true, cantidad: 1 };
+      const actual = prev[idUnico] || { seleccionado: true, cantidad: 1 };
       return {
         ...prev,
-        [id]: { ...actual, seleccionado: !actual.seleccionado }
+        [idUnico]: { ...actual, seleccionado: !actual.seleccionado }
       };
     });
   };
 
-  const handleCambiarCantidadImpresion = (idArticulo, nuevaCantidad) => {
-    const id = String(idArticulo).trim();
+  const handleCambiarCantidadImpresion = (idUnico, nuevaCantidad) => {
     const cantValida = Math.max(1, Math.min(999, Number(nuevaCantidad) || 1));
     setConfigImpresion(prev => {
-      const actual = prev[id] || { seleccionado: true, cantidad: 1 };
+      const actual = prev[idUnico] || { seleccionado: true, cantidad: 1 };
       return {
         ...prev,
-        [id]: { ...actual, seleccionado: true, cantidad: cantValida } // Al editar cantidad, se tilda automáticamente
+        [idUnico]: { ...actual, seleccionado: true, cantidad: cantValida } 
       };
     });
   };
@@ -223,8 +242,8 @@ function CambiosPrecios({
   const todosSeleccionados = useMemo(() => {
     if (datosFiltradosYPagina.todosFiltrados.length === 0) return false;
     return datosFiltradosYPagina.todosFiltrados.every(item => {
-      const id = String(item.IDArticulo).trim();
-      return configImpresion[id]?.seleccionado ?? true;
+      const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}`;
+      return configImpresion[idUnico]?.seleccionado ?? true;
     });
   }, [datosFiltradosYPagina.todosFiltrados, configImpresion]);
 
@@ -233,9 +252,9 @@ function CambiosPrecios({
     setConfigImpresion(prev => {
       const actualizado = { ...prev };
       datosFiltradosYPagina.todosFiltrados.forEach(item => {
-        const id = String(item.IDArticulo).trim();
-        const cantActual = actualizado[id]?.cantidad || 1;
-        actualizado[id] = { seleccionado: nuevoValor, cantidad: cantActual };
+        const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}`;
+        const cantActual = actualizado[idUnico]?.cantidad || 1;
+        actualizado[idUnico] = { seleccionado: nuevoValor, cantidad: cantActual };
       });
       return actualizado;
     });
@@ -244,8 +263,8 @@ function CambiosPrecios({
   // --- CÁLCULO DE TOTAL DE ETIQUETAS A IMPRIMIR ---
   const totalEtiquetasAImprimir = useMemo(() => {
     return datosFiltradosYPagina.todosFiltrados.reduce((acc, item) => {
-      const id = String(item.IDArticulo).trim();
-      const conf = configImpresion[id] || { seleccionado: true, cantidad: 1 };
+      const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}`;
+      const conf = configImpresion[idUnico] || { seleccionado: true, cantidad: 1 };
       return conf.seleccionado ? acc + conf.cantidad : acc;
     }, 0);
   }, [datosFiltradosYPagina.todosFiltrados, configImpresion]);
@@ -311,12 +330,15 @@ function CambiosPrecios({
             type="date" 
             className={styles.dateInput} 
             value={fechaFiltroPrecio} 
-            onChange={(e) => setFechaFiltroPrecio(e.target.value)} 
+            onChange={(e) => {
+              setFechaFiltroPrecio(e.target.value);
+              if (onFechaChange) onFechaChange(e.target.value);
+            }} 
             style={{ borderColor: '#C41E3A', backgroundColor: '#fff5f5' }}
           />
         </div>
 
-        {/* 🌟 DESPLEGABLE CON SELECCIÓN MÚLTIPLE DE LISTAS 🌟 */}
+        {/* DESPLEGABLE CON SELECCIÓN MÚLTIPLE DE LISTAS */}
         <div className={styles.filterGroup} ref={dropdownRef} style={{ position: 'relative' }}>
           <label className={styles.filterLabel}>📋 Filtrar Listas:</label>
           <button 
@@ -386,7 +408,15 @@ function CambiosPrecios({
 
         <div className={styles.filterGroup}>
           <label className={styles.filterLabel}>🏬 Departamento:</label>
-          <select className={styles.selectDropdown} value={filtroDepto} onChange={(e) => setFiltroDepto(e.target.value)}>
+          <select
+            className={styles.selectDropdown}
+            value={filtroDepto}
+            onChange={(e) => {
+              setFiltroDepto(e.target.value);
+              setFiltroFamilia('TODOS');
+              setFiltroSubFamilia('TODOS');
+            }}
+          >
             <option value="TODOS">Todos</option>
             {opcionesFiltros.deptos.map((d, idx) => <option key={idx} value={d}>{d}</option>)}
           </select>
@@ -394,7 +424,14 @@ function CambiosPrecios({
 
         <div className={styles.filterGroup}>
           <label className={styles.filterLabel}>🌿 Familia:</label>
-          <select className={styles.selectDropdown} value={filtroFamilia} onChange={(e) => setFiltroFamilia(e.target.value)}>
+          <select
+            className={styles.selectDropdown}
+            value={filtroFamilia}
+            onChange={(e) => {
+              setFiltroFamilia(e.target.value);
+              setFiltroSubFamilia('TODOS');
+            }}
+          >
             <option value="TODOS">Todas</option>
             {opcionesFiltros.familias.map((f, idx) => <option key={idx} value={f}>{f}</option>)}
           </select>
@@ -402,7 +439,11 @@ function CambiosPrecios({
 
         <div className={styles.filterGroup}>
           <label className={styles.filterLabel}>🌿 SubFamilia:</label>
-          <select className={styles.selectDropdown} value={filtroSubFamilia} onChange={(e) => setFiltroSubFamilia(e.target.value)}>
+          <select
+            className={styles.selectDropdown}
+            value={filtroSubFamilia}
+            onChange={(e) => setFiltroSubFamilia(e.target.value)}
+          >
             <option value="TODOS">Todas</option>
             {opcionesFiltros.subFamilias.map((sf, idx) => <option key={idx} value={sf}>{sf}</option>)}
           </select>
@@ -465,7 +506,6 @@ function CambiosPrecios({
         <table className={styles.table}>
           <thead className={styles.thead}>
             <tr>
-              {/* COLUMNA CHECKBOX MAESTRO */}
               <th className={styles.th} style={{ width: '40px', textAlign: 'center' }}>
                 <input 
                   type="checkbox"
@@ -475,7 +515,6 @@ function CambiosPrecios({
                   style={{ cursor: 'pointer', width: '16px', height: '16px' }}
                 />
               </th>
-              {/* COLUMNA CANTIDAD DE COPIAS */}
               <th className={styles.th} style={{ width: '105px', textAlign: 'center' }}>Copias</th>
               <th className={styles.th}>Código Art.</th>
               <th className={styles.th}>Scanner</th>
@@ -489,8 +528,8 @@ function CambiosPrecios({
           </thead>
           <tbody>
             {datosFiltradosYPagina.paginados.map((item, idx) => {
-              const idArt = String(item.IDArticulo).trim();
-              const conf = configImpresion[idArt] || { seleccionado: true, cantidad: 1 };
+              const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}`;
+              const conf = configImpresion[idUnico] || { seleccionado: true, cantidad: 1 };
 
               return (
                 <tr 
@@ -503,30 +542,28 @@ function CambiosPrecios({
                     transition: 'opacity 0.15s'
                   }}
                 >
-                  {/* CELDA CHECKBOX INDIVIDUAL */}
                   <td 
                     className={styles.td} 
                     style={{ textAlign: 'center' }} 
-                    onClick={(e) => e.stopPropagation()} // Evita abrir el modal
+                    onClick={(e) => e.stopPropagation()}
                   >
                     <input 
                       type="checkbox"
                       checked={conf.seleccionado}
-                      onChange={() => handleToggleItemImpresion(idArt)}
+                      onChange={() => handleToggleItemImpresion(idUnico)}
                       style={{ cursor: 'pointer', width: '16px', height: '16px' }}
                     />
                   </td>
 
-                  {/* CELDA SELECTOR DE CANTIDAD */}
                   <td 
                     className={styles.td} 
                     style={{ textAlign: 'center' }} 
-                    onClick={(e) => e.stopPropagation()} // Evita abrir el modal
+                    onClick={(e) => e.stopPropagation()}
                   >
                     <div style={{ display: 'inline-flex', alignItems: 'center', border: '1px solid #cbd5e1', borderRadius: '4px', overflow: 'hidden', background: '#fff' }}>
                       <button
                         type="button"
-                        onClick={() => handleCambiarCantidadImpresion(idArt, conf.cantidad - 1)}
+                        onClick={() => handleCambiarCantidadImpresion(idUnico, conf.cantidad - 1)}
                         disabled={!conf.seleccionado || conf.cantidad <= 1}
                         style={{
                           border: 'none',
@@ -544,7 +581,7 @@ function CambiosPrecios({
                         min="1"
                         max="999"
                         value={conf.cantidad}
-                        onChange={(e) => handleCambiarCantidadImpresion(idArt, e.target.value)}
+                        onChange={(e) => handleCambiarCantidadImpresion(idUnico, e.target.value)}
                         style={{
                           width: '38px',
                           textAlign: 'center',
@@ -557,7 +594,7 @@ function CambiosPrecios({
                       />
                       <button
                         type="button"
-                        onClick={() => handleCambiarCantidadImpresion(idArt, conf.cantidad + 1)}
+                        onClick={() => handleCambiarCantidadImpresion(idUnico, conf.cantidad + 1)}
                         style={{
                           border: 'none',
                           background: '#f1f5f9',
@@ -613,27 +650,25 @@ function CambiosPrecios({
         </div>
       )}
 
-      {/* ===== CONTENEDOR PORTAL DE ETIQUETAS PARA IMPRESIÓN (AGRUPADO DE A 12) ===== */}
+      {/* ===== CONTENEDOR PORTAL DE ETIQUETAS PARA IMPRESIÓN ===== */}
       {createPortal(
         <div className="seccion-impresion-portal">
           {(() => {
             const LIMITE_POR_HOJA = 12;
-
-            // 1. Filtrar solo los seleccionados y expandir según la cantidad de copias
             const etiquetasMapeadas = [];
 
             datosFiltradosYPagina.todosFiltrados.forEach((item) => {
-              const idBuscar = String(item.IDArticulo).trim();
-              const conf = configImpresion[idBuscar] || { seleccionado: true, cantidad: 1 };
+              const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}`;
+              const conf = configImpresion[idUnico] || { seleccionado: true, cantidad: 1 };
 
-              // Si no está tildado, lo omitimos de la impresión
               if (!conf.seleccionado) return;
 
               const precioListaBase = Number(item.PrecioVentaTotal) || 0;
               const esUnidad = Number(item.IDPresentacion) === 1;
               const tipoEtiquetaCalculado = esUnidad ? 'NORMAL' : 'PACK';
 
-              const condicionAsociada = mapaCondiciones.get(idBuscar);
+              const idArticuloBase = String(item.IDArticulo).trim();
+              const condicionAsociada = mapaCondiciones.get(idArticuloBase);
               const porcentajeDescuento = Number(condicionAsociada?.PorDescRec) || 0;
               const tieneCondicion = !!condicionAsociada && (porcentajeDescuento > 0 || condicionAsociada.PrecioFinal !== undefined);
 
@@ -666,19 +701,16 @@ function CambiosPrecios({
                 }
               };
 
-              // Agregamos tantas copias como haya configurado el usuario
               for (let i = 0; i < conf.cantidad; i++) {
                 etiquetasMapeadas.push(etiquetaObj);
               }
             });
 
-            // 2. Partir la lista en lotes de 12 por hoja A4
             const paginas = [];
             for (let i = 0; i < etiquetasMapeadas.length; i += LIMITE_POR_HOJA) {
               paginas.push(etiquetasMapeadas.slice(i, i + LIMITE_POR_HOJA));
             }
 
-            // 3. Renderizar las hojas
             return paginas.map((pagina, indexHoja) => (
               <div key={indexHoja} className="hoja-a4">
                 <div className="grid-etiquetas">

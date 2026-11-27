@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import styles from './Condiciones.module.css';
 import CambiosPrecios from '../cambiosPrecios/CambiosPrecios';
 import ColectarPrecios from '../colectar/ColectarPrecios';
 import ColectarCenefas from '../colectarCenefas/ColectarCenefas';
-import OfertasComparativa from '../ofertasComparativas/OfertasComparativas'; // 🌟 IMPORTACIÓN DEL NUEVO COMPONENTE
+import OfertasComparativa from '../ofertasComparativas/OfertasComparativas';
+import Etiqueta from '../etiqueta/Etiqueta';
 import { useNotification } from '../../utilidades/useNotification';
 import { API_URL, ENDPOINTS } from "../../config";
 
@@ -35,6 +37,10 @@ function Condiciones() {
 
   // Estado Modal compartido
   const [modalData, setModalData] = useState(null);
+
+  // --- Selección para impresión de etiquetas (clave única por fila/barra) ---
+  const [seleccionados, setSeleccionados] = useState({});
+  const [mostrarImpresion, setMostrarImpresion] = useState(false);
 
   const opcionesListas = ['Lista 5', 'Lista 7', 'Lista 12', 'Lista 14', 'Lista 15'];
 
@@ -78,6 +84,36 @@ function Condiciones() {
   useEffect(() => {
     setPaginaActual(1);
   }, [busquedaInput, filtroEstado, listasSeleccionadas, fechaDesde, fechaHasta, tipoFiltroFecha, sucursal, pestanaActiva]);
+
+  // Cierra el portal de impresión al terminar
+  useEffect(() => {
+    const afterPrint = () => setMostrarImpresion(false);
+    window.addEventListener('afterprint', afterPrint);
+    return () => window.removeEventListener('afterprint', afterPrint);
+  }, []);
+
+  // 🌟 FUNCIÓN PARA BUSCAR EN EL HISTÓRICO DESDE EL ALMANAQUE
+  const cargarPreciosPorFecha = async (fechaSeleccionada) => {
+    if (!fechaSeleccionada) return;
+    
+    setCargando(true);
+    try {
+      const url = `${ENDPOINTS.cambiosPrecios}?fecha=${fechaSeleccionada}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Error cargando precios históricos");
+      const data = await res.json();
+      
+      setDatosPrecios(data); 
+      
+      if (data.length === 0) {
+        showToast("Sin resultados", "No hay cambios de precios para la fecha seleccionada.", "info");
+      }
+    } catch (err) {
+      showToast("Error", `No se pudo cargar el histórico: ${err.message}`, "error");
+    } finally {
+      setCargando(false);
+    }
+  };
 
   // Lógica Semáforo Pestaña 1
   const obtenerEstadoVigencia = (fechaLimite) => {
@@ -127,6 +163,105 @@ function Condiciones() {
   };
 
   const seleccionarTodasLasListas = () => setListasSeleccionadas([]);
+
+  // --- Clave única por fila para seleccionar de forma independiente cada barra/artículo ---
+  const getClaveUnica = (item, idx = 0) => [
+    item.IDCondicionComercial ?? 'sinCond',
+    item.IDArticuloReal ?? 'sinArt',
+    String(item.ScannerReal ?? '').trim() || 'sinBar',
+    item.Desde ?? 0,
+    idx
+  ].join('__');
+
+  // --- Funciones de selección e impresión ---
+  const toggleSeleccion = (claveUnica, item, calc) => {
+    setSeleccionados(prev => {
+      const copia = { ...prev };
+      if (copia[claveUnica]) {
+        delete copia[claveUnica];
+      } else {
+        copia[claveUnica] = { item, calc, cantidad: 1 };
+      }
+      return copia;
+    });
+  };
+
+  const cambiarCantidad = (claveUnica, delta) => {
+    setSeleccionados(prev => {
+      const actual = prev[claveUnica];
+      if (!actual) return prev;
+      const nuevaCantidad = Math.max(1, (actual.cantidad || 1) + delta);
+      return { ...prev, [claveUnica]: { ...actual, cantidad: nuevaCantidad } };
+    });
+  };
+
+  const limpiarSeleccion = () => setSeleccionados({});
+
+  const totalEtiquetas = useMemo(
+    () => Object.values(seleccionados).reduce((acc, s) => acc + s.cantidad, 0),
+    [seleccionados]
+  );
+
+  const estaSeleccionado = (claveUnica) => !!seleccionados[claveUnica];
+
+  const imprimirEtiquetas = () => {
+    if (totalEtiquetas === 0) {
+      showToast("Sin selección", "Seleccioná al menos un producto para imprimir.", "warning");
+      return;
+    }
+    setMostrarImpresion(true);
+    setTimeout(() => {
+      window.print();
+    }, 300);
+  };
+
+  const etiquetasAImprimir = useMemo(() => {
+    const lista = [];
+    Object.values(seleccionados).forEach(({ item, calc, cantidad }) => {
+      const precioLista = calc.base;
+      const precioUnitarioConDesc = calc.final; // 👈 Precio por unidad llevando el volumen
+
+      for (let i = 0; i < cantidad; i++) {
+        lista.push({
+          tipo: 'CONDICION',
+          datos: {
+            descripcion: item.Descripcion || item.DescripcionCondicion || '',
+            codigoInterno: item.IDArticuloReal || item.IDCondicionComercial || '',
+            codigoBarras: item.ScannerReal || '',
+
+            // 👇 Ahora muestra a cuánto queda cada unidad en PRECIO X VOLUMEN
+            precioCantidad: Number(precioUnitarioConDesc).toLocaleString('es-AR', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            }),
+
+            precioUnitario: Number(precioLista).toLocaleString('es-AR', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            }),
+
+            precioSinImpuesto: Number(precioUnitarioConDesc).toLocaleString('es-AR', {
+              minimumFractionDigits: 2,
+              maximumFractionDigits: 2,
+            }),
+
+            compraMinima: item.Desde ? `${item.Desde} un.` : '',
+            CantUni: 1,
+          },
+        });
+      }
+    });
+    return lista;
+  }, [seleccionados]);
+
+  const hojas = useMemo(() => {
+    const POR_HOJA = 12;
+    const agrupadas = [];
+    for (let i = 0; i < etiquetasAImprimir.length; i += POR_HOJA) {
+      agrupadas.push(etiquetasAImprimir.slice(i, i + POR_HOJA));
+    }
+    return agrupadas;
+  }, [etiquetasAImprimir]);
 
   const condicionesFiltradas = useMemo(() => {
     let res = [...datosCondiciones];
@@ -182,22 +317,18 @@ function Condiciones() {
         >
           Cambios de Precios del Día
         </button>
-
         <button
           onClick={() => setPestanaActiva('COLECTOR')}
           className={`${styles.tabLink} ${pestanaActiva === 'COLECTOR' ? styles.tabLinkActive : ''}`}
         >
           Colector de Precios
         </button>
-
         <button
           onClick={() => setPestanaActiva('CENEFAS')}
           className={`${styles.tabLink} ${pestanaActiva === 'CENEFAS' ? styles.tabLinkActive : ''}`}
         >
           Colector de Cenefas
         </button>
-
-        {/* 🌟 NUEVA PESTAÑA: OFERTAS COMPARATIVAS */}
         <button
           onClick={() => setPestanaActiva('OFERTAS')}
           className={`${styles.tabLink} ${pestanaActiva === 'OFERTAS' ? styles.tabLinkActive : ''}`}
@@ -330,6 +461,8 @@ function Condiciones() {
             <table className={styles.table}>
               <thead className={styles.thead}>
                 <tr>
+                  <th className={styles.th} style={{ width: '40px', textAlign: 'center' }}>✓</th>
+                  <th className={styles.th} style={{ width: '90px', textAlign: 'center' }}>Cant.</th>
                   <th className={styles.th}>Código</th>
                   <th className={styles.th}>Scanner (PLU)</th>
                   <th className={styles.th}>Descripción</th>
@@ -346,8 +479,46 @@ function Condiciones() {
                 {condicionesFiltradas.paginados.map((item, idx) => {
                   const estado = obtenerEstadoVigencia(item.VigenciaHasta);
                   const calc = calcularPrecioSucursal(item, sucursal);
+                  const claveUnica = getClaveUnica(item, idx);
+                  const sel = estaSeleccionado(claveUnica);
+                  const cantActual = seleccionados[claveUnica]?.cantidad || 1;
+
                   return (
-                    <tr key={idx} className={styles.tr} onClick={() => setModalData({ type: 'CONDICION', data: item, calc })}>
+                    <tr
+                      key={claveUnica}
+                      className={`${styles.tr} ${sel ? styles.trSeleccionada : ''}`}
+                      onClick={() => setModalData({ type: 'CONDICION', data: item, calc })}
+                    >
+                      <td className={styles.td} style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={sel}
+                          onChange={() => toggleSeleccion(claveUnica, item, calc)}
+                          style={{ width: '18px', height: '18px', cursor: 'pointer', accentColor: '#C41E3A' }}
+                        />
+                      </td>
+                      <td className={styles.td} style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                        {sel ? (
+                          <div className={styles.incrementador}>
+                            <button
+                              className={styles.incBtn}
+                              onClick={() => cambiarCantidad(claveUnica, -1)}
+                              disabled={cantActual <= 1}
+                            >
+                              −
+                            </button>
+                            <span className={styles.incValor}>{cantActual}</span>
+                            <button
+                              className={styles.incBtn}
+                              onClick={() => cambiarCantidad(claveUnica, +1)}
+                            >
+                              +
+                            </button>
+                          </div>
+                        ) : (
+                          <span style={{ color: '#cbd5e1' }}>—</span>
+                        )}
+                      </td>
                       <td className={styles.td}>{item.IDCondicionComercial}</td>
                       <td className={styles.td} style={{fontFamily: 'monospace'}}>{item.ScannerReal || '—'}</td>
                       <td className={`${styles.td} ${styles.tdBold}`}>{item.Descripcion || item.DescripcionCondicion}</td>
@@ -377,6 +548,25 @@ function Condiciones() {
               <button disabled={paginaActual === totalPaginasP1} onClick={() => setPaginaActual(p => p + 1)} className={styles.pageButton}>Siguiente ▶</button>
             </div>
           )}
+
+          {totalEtiquetas > 0 && (
+            <div className={styles.barraImpresion}>
+              <div className={styles.barraInfo}>
+                <span className={styles.barraBadge}>{Object.keys(seleccionados).length}</span>
+                productos seleccionados ·
+                <span className={styles.barraBadge}>{totalEtiquetas}</span>
+                etiquetas a imprimir
+              </div>
+              <div className={styles.barraBotones}>
+                <button className={styles.btnLimpiar} onClick={limpiarSeleccion}>
+                  Limpiar
+                </button>
+                <button className={styles.btnImprimir} onClick={imprimirEtiquetas}>
+                  🖨️ Imprimir Etiquetas
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
 
@@ -388,6 +578,7 @@ function Condiciones() {
           cargando={cargando}
           error={error}
           onOpenModal={setModalData}
+          onFechaChange={cargarPreciosPorFecha}
         />
       )}
 
@@ -401,7 +592,7 @@ function Condiciones() {
         <ColectarCenefas />
       )}
 
-      {/* 🌟 CONTENIDO DE PESTAÑA 5: OFERTAS COMPARATIVAS */}
+      {/* --- CONTENIDO DE PESTAÑA 5: OFERTAS COMPARATIVAS --- */}
       {pestanaActiva === 'OFERTAS' && (
         <OfertasComparativa />
       )}
@@ -446,7 +637,22 @@ function Condiciones() {
         </div>
       )}
 
-      {/* 🌟 AQUÍ SE RENDERIZA EL CONTENEDOR FLOTANTE DE NOTIFICACIONES */}
+      {/* --- PORTAL DE IMPRESIÓN DE ETIQUETAS (CONDICIONES) --- */}
+      {mostrarImpresion && createPortal(
+        <div className="seccion-impresion-portal">
+          {hojas.map((hoja, idx) => (
+            <div className="hoja-a4" key={idx}>
+              <div className="grid-etiquetas">
+                {hoja.map((etq, i) => (
+                  <Etiqueta key={i} tipo={etq.tipo} datos={etq.datos} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>,
+        document.body
+      )}
+
       <NotificationComponent />
 
     </div>

@@ -767,3 +767,70 @@
     display: none !important;
   }
 }
+
+/* ============================================================
+   SELECTOR DE PRESENTACIÓN (UNIDAD / BULTO)
+   ============================================================ */
+.presentacionPanel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  background-color: #fff5f5;
+  border: 1px solid #fca5a5;
+  border-radius: 10px;
+  padding: 14px 18px;
+  margin-bottom: 18px;
+  animation: slideUp 0.2s ease-out;
+}
+
+.presentacionLabel {
+  font-family: 'Quicksand', sans-serif;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #991b1b;
+}
+
+.presentacionSelect {
+  padding: 10px 14px;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #0f172a;
+  background-color: #ffffff;
+  border: 1px solid #fca5a5;
+  border-radius: 8px;
+  min-width: 280px;
+  flex: 1;
+  max-width: 480px;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+
+.presentacionSelect:focus {
+  border-color: #C41E3A;
+  box-shadow: 0 0 0 3px rgba(196, 30, 58, 0.15);
+  outline: none;
+}
+
+.presentacionActions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 640px) {
+  .presentacionPanel {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .presentacionSelect {
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  .presentacionActions {
+    justify-content: flex-end;
+  }
+}

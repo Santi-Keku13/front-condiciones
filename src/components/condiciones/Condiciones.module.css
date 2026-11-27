@@ -17,9 +17,8 @@
 }
 
 .title {
-  /* Tipografía redondeada para títulos */
   font-family: 'Quicksand', sans-serif;
-  color: #C41E3A; /* Rojo Corporativo */
+  color: #C41E3A;
   font-size: 2.2rem;
   font-weight: 700;
   margin-bottom: 25px;
@@ -39,18 +38,17 @@
 .tabsContainer {
   display: flex;
   flex-direction: row;
-  gap: 20px; /* Espacio entre pestañas */
+  gap: 20px;
   margin-bottom: 25px;
-  border-bottom: 2px solid #e2e8f0; /* Línea gris sutil de fondo */
+  border-bottom: 2px solid #e2e8f0;
   width: 100%;
   padding-left: 5px;
   box-sizing: border-box;
-  overflow-x: auto; /* 🌟 Permite scroll horizontal táctil si las pestañas no entran */
+  overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   white-space: nowrap;
 }
 
-/* Ocultar barra de scroll estética */
 .tabsContainer::-webkit-scrollbar {
   height: 4px;
 }
@@ -61,29 +59,28 @@
 
 .tabLink {
   font-family: 'Quicksand', sans-serif;
-  font-size: 1.2rem; /* Tamaño optimizado */
+  font-size: 1.2rem;
   font-weight: 700;
-  color: #64748b; /* Gris apagado para las pestañas inactivas */
+  color: #64748b;
   background: none !important;
   border: none !important;
-  padding: 0 0 12px 0; /* Espacio antes de la línea */
+  padding: 0 0 12px 0;
   cursor: pointer;
   position: relative;
   transition: all 0.2s ease-in-out;
   outline: none;
-  flex-shrink: 0; /* 🌟 Evita que las pestañas se aplasten */
+  flex-shrink: 0;
   text-align: center;
 }
 
 .tabLink:hover {
-  color: #C41E3A; /* Se pone rojo sutil al pasar el mouse */
+  color: #C41E3A;
 }
 
-/* Estado Activo: Aplica el color rojo corporativo y la línea inferior */
 .tabLinkActive {
   color: #C41E3A !important;
-  border-bottom: 3px solid #C41E3A !important; /* Línea roja idéntica a tu título */
-  margin-bottom: -2px; /* Hace que se encime sobre la línea gris de fondo perfectamente */
+  border-bottom: 3px solid #C41E3A !important;
+  margin-bottom: -2px;
 }
 
 @media (max-width: 768px) {
@@ -92,7 +89,7 @@
     margin-bottom: 15px;
   }
   .tabLink {
-    font-size: 0.95rem; /* Ajuste para lectura clara en celulares */
+    font-size: 0.95rem;
     padding-bottom: 8px;
   }
 }
@@ -103,7 +100,7 @@
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 15px;
   margin-bottom: 25px;
-  background-color: #fff5f5; /* Fondo rojo muy clarito */
+  background-color: #fff5f5;
   padding: 20px;
   border-radius: 12px;
   border: 1px solid #fee2e2;
@@ -113,7 +110,7 @@
 
 @media (max-width: 768px) {
   .filterPanel {
-    grid-template-columns: 1fr; /* 🌟 En celulares, los campos se apilan a 1 sola columna */
+    grid-template-columns: 1fr;
     padding: 12px;
     gap: 12px;
   }
@@ -155,7 +152,7 @@
 .tableContainer {
   width: 100%;
   max-width: 100%;
-  overflow-x: auto; /* 🌟 Permite scroll horizontal fluido en móviles sin ensanchar la pantalla */
+  overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   border-radius: 8px;
   border: 1px solid #fee2e2;
@@ -166,11 +163,11 @@
 .table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 800px; /* Ancho seguro para mantener las columnas legibles */
+  min-width: 900px;
 }
 
 .thead {
-  background-color: #C41E3A; /* Encabezado Rojo */
+  background-color: #C41E3A;
 }
 
 .th {
@@ -190,7 +187,7 @@
 }
 
 .tr:hover {
-  background-color: #fff1f2; /* Hover rojizo suave */
+  background-color: #fff1f2;
 }
 
 .td {
@@ -215,7 +212,7 @@
   white-space: nowrap;
 }
 
-.statusVencido { background-color: #C41E3A; color: white; } /* Rojo sólido */
+.statusVencido { background-color: #C41E3A; color: white; }
 .statusPorVencer { background-color: #fef3c7; color: #92400e; }
 .statusVigente { background-color: #dcfce7; color: #166534; }
 .statusSinLimite { background-color: #f1f5f9; color: #475569; }
@@ -285,7 +282,7 @@
 }
 
 .modalHeader {
-  background-color: #C41E3A; /* Rojo Corporativo Blow Max */
+  background-color: #C41E3A;
   color: #ffffff;
   padding: 16px 20px;
   display: flex;
@@ -470,4 +467,145 @@
     transform: translateX(0);
     opacity: 1;
   }
+}
+
+/* ====================================================
+   NUEVOS ESTILOS: SELECCIÓN + INCREMENTADOR + IMPRESIÓN
+   ==================================================== */
+
+/* --- FILA SELECCIONADA --- */
+.trSeleccionada {
+  background-color: #fff1f2 !important;
+  box-shadow: inset 4px 0 0 #C41E3A;
+}
+
+/* --- INCREMENTADOR --- */
+.incrementador {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid #C41E3A;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.incBtn {
+  background: #fff5f5;
+  border: none;
+  color: #C41E3A;
+  width: 26px;
+  height: 26px;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s;
+}
+
+.incBtn:hover:not(:disabled) {
+  background: #C41E3A;
+  color: #ffffff;
+}
+
+.incBtn:disabled {
+  color: #cbd5e1;
+  cursor: not-allowed;
+}
+
+.incValor {
+  min-width: 32px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: #0f172a;
+  padding: 0 4px;
+}
+
+/* --- BARRA DE IMPRESIÓN FLOTANTE --- */
+.barraImpresion {
+  position: sticky;
+  bottom: 16px;
+  margin: 20px auto 0;
+  max-width: 720px;
+  background: #ffffff;
+  border: 2px solid #C41E3A;
+  border-radius: 12px;
+  padding: 12px 20px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  box-shadow: 0 10px 25px -5px rgba(196, 30, 58, 0.35);
+  z-index: 100;
+  flex-wrap: wrap;
+}
+
+.barraInfo {
+  font-size: 0.9rem;
+  color: #475569;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.barraBadge {
+  background: #C41E3A;
+  color: #ffffff;
+  padding: 2px 10px;
+  border-radius: 20px;
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.barraBotones {
+  display: flex;
+  gap: 10px;
+}
+
+.btnLimpiar {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  color: #475569;
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btnLimpiar:hover {
+  border-color: #C41E3A;
+  color: #C41E3A;
+}
+
+.btnImprimir {
+  background: #C41E3A;
+  border: none;
+  color: #ffffff;
+  padding: 8px 22px;
+  border-radius: 8px;
+  font-weight: 800;
+  cursor: pointer;
+  box-shadow: 0 4px 10px -2px rgba(196, 30, 58, 0.4);
+  transition: transform 0.15s, box-shadow 0.15s;
+}
+
+.btnImprimir:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 14px -2px rgba(196, 30, 58, 0.55);
+}
+
+@media (max-width: 600px) {
+  .barraImpresion {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: center;
+  }
+  .barraInfo { justify-content: center; }
+  .barraBotones { justify-content: center; }
+  .btnImprimir, .btnLimpiar { flex: 1; }
 }

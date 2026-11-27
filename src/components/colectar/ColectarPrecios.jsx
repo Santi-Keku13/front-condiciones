@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { createPortal } from "react-dom"; // 🌟 IMPORTANTE: Agregado createPortal
+import { createPortal } from "react-dom";
 import Etiqueta from "../etiqueta/Etiqueta";
 import styles from "./ColectarPrecios.module.css";
 import { API_URL, ENDPOINTS } from "../../config";
@@ -38,6 +38,14 @@ const etiquetaTipo = (item) => {
   if (item?.tieneCondicion) return "CONDICIÓN";
   if (!esPack(item)) return "NORMAL";
   return `PACK x${cantUnidadesDe(item)}`;
+};
+
+const describirPresentacion = (item) => {
+  if (esPack(item)) {
+    const cant = cantUnidadesDe(item);
+    return cant > 1 ? `Bulto / Pack x${cant}` : "Bulto / Pack";
+  }
+  return "Unidad (Normal)";
 };
 
 const mapearAEtiqueta = (item) => {
@@ -104,6 +112,10 @@ const ColectarPrecios = () => {
   const [toasts, setToasts] = useState([]);
   const [confirmarVaciar, setConfirmarVaciar] = useState(false);
 
+  // 🌟 Opciones cuando un código interno tiene más de una presentación (Unidad / Bulto)
+  const [opcionesPresentacion, setOpcionesPresentacion] = useState([]);
+  const [presentacionElegida, setPresentacionElegida] = useState("");
+
   const inputRef = useRef(null);
 
   // ---------- Toast Notifications ----------
@@ -148,7 +160,6 @@ const ColectarPrecios = () => {
         const res = await fetch(urlFinal, { cache: "no-store" });
 
         if (!res.ok) {
-          const errText = await res.text();
           throw new Error(`HTTP ${res.status}`);
         }
 
@@ -192,7 +203,7 @@ const ColectarPrecios = () => {
     } finally {
       setRegenerando(false);
     }
-  }, [cargarJSON, pushToast]);
+  }, [cargarJSON, pushToast, REGENERAR_URL]);
 
   useEffect(() => {
     cargarJSON(false);
@@ -201,6 +212,41 @@ const ColectarPrecios = () => {
   useEffect(() => {
     if (!cargandoCache && cache) inputRef.current?.focus();
   }, [cargandoCache, cache]);
+
+  // ---------- Agregar producto concreto a la lista ----------
+  const agregarProductoALista = useCallback(
+    (prod) => {
+      const existente = items.find(
+        (i) => i.scanner === prod.scanner && !i.error
+      );
+
+      if (existente) {
+        setItems((prev) =>
+          prev.map((i) =>
+            i.scanner === prod.scanner && !i.error
+              ? { ...i, cantidad: Math.min((i.cantidad || 1) + 1, CANTIDAD_MAX) }
+              : i
+          )
+        );
+        pushToast(
+          "info",
+          "Cantidad aumentada",
+          `${existente.articulo} (${describirPresentacion(existente)}) → ${Math.min(
+            (existente.cantidad || 1) + 1,
+            CANTIDAD_MAX
+          )}`
+        );
+      } else {
+        setItems((prev) => [...prev, { ...prod, cantidad: 1 }]);
+        pushToast(
+          "success",
+          "Agregado",
+          `${prod.articulo} · ${describirPresentacion(prod)}`
+        );
+      }
+    },
+    [items, pushToast]
+  );
 
   // ---------- Búsqueda y Submit ----------
   const handleSubmit = (e) => {
@@ -213,49 +259,80 @@ const ColectarPrecios = () => {
       return;
     }
 
-    const existente = items.find(
-      (i) => (i.scanner === codigo || String(i.idArticulo) === codigo) && !i.error
-    );
+    setOpcionesPresentacion([]);
+    setPresentacionElegida("");
 
-    if (existente) {
-      setItems((prev) =>
-        prev.map((i) =>
-          (i.scanner === codigo || String(i.idArticulo) === codigo) && !i.error
-            ? { ...i, cantidad: Math.min((i.cantidad || 1) + 1, CANTIDAD_MAX) }
-            : i
-        )
-      );
-      pushToast(
-        "info",
-        "Cantidad aumentada",
-        `${existente.articulo} → ${(existente.cantidad || 1) + 1}`
-      );
+    const listaValores = Array.isArray(cache.items)
+      ? cache.items
+      : Object.values(cache.items || {});
+
+    // 1. Si coincide exacto con un scanner / PLU, lo agrega directo
+    const prodPorScanner =
+      (!Array.isArray(cache.items) && cache.items[codigo]) ||
+      listaValores.find((p) => String(p.scanner) === codigo);
+
+    if (prodPorScanner) {
+      agregarProductoALista(prodPorScanner);
       setCodigoInput("");
       inputRef.current?.focus();
       return;
     }
 
-    let prod = cache.items[codigo];
-    if (!prod && typeof cache.items === "object") {
-      const listaValores = Array.isArray(cache.items)
-        ? cache.items
-        : Object.values(cache.items);
+    // 2. Buscar todas las presentaciones asociadas al código interno (idArticulo)
+    const coincidenciasInternas = listaValores.filter(
+      (p) => String(p.idArticulo) === codigo
+    );
 
-      prod = listaValores.find(
-        (p) => String(p.scanner) === codigo || String(p.idArticulo) === codigo
-      );
-    }
-
-    if (!prod) {
+    if (coincidenciasInternas.length === 0) {
       setItems((prev) => [
         ...prev,
         { scanner: codigo, articulo: "Código no encontrado", error: true, cantidad: 1 },
       ]);
       pushToast("error", "No encontrado", `El código ${codigo} no existe`);
-    } else {
-      setItems((prev) => [...prev, { ...prod, cantidad: 1 }]);
-      pushToast("success", "Agregado", `${prod.articulo} · ${etiquetaTipo(prod)}`);
+      setCodigoInput("");
+      inputRef.current?.focus();
+      return;
     }
+
+    if (coincidenciasInternas.length === 1) {
+      agregarProductoALista(coincidenciasInternas[0]);
+      setCodigoInput("");
+      inputRef.current?.focus();
+      return;
+    }
+
+    // 3. Hay múltiples presentaciones (ej. Unidad y Bulto/Pack): ordenamos unidad primero
+    const ordenadas = [...coincidenciasInternas].sort((a, b) => {
+      const aPack = esPack(a) ? 1 : 0;
+      const bPack = esPack(b) ? 1 : 0;
+      return aPack - bPack;
+    });
+
+    setOpcionesPresentacion(ordenadas);
+    setPresentacionElegida(ordenadas[0].scanner);
+    pushToast(
+      "info",
+      "Elegí la presentación",
+      `El código ${codigo} tiene ${ordenadas.length} opciones (unidad / bulto)`
+    );
+  };
+
+  const confirmarPresentacionSeleccionada = () => {
+    const elegida = opcionesPresentacion.find(
+      (p) => String(p.scanner) === String(presentacionElegida)
+    );
+    if (!elegida) return;
+
+    agregarProductoALista(elegida);
+    setOpcionesPresentacion([]);
+    setPresentacionElegida("");
+    setCodigoInput("");
+    inputRef.current?.focus();
+  };
+
+  const cancelarSelectorPresentacion = () => {
+    setOpcionesPresentacion([]);
+    setPresentacionElegida("");
     setCodigoInput("");
     inputRef.current?.focus();
   };
@@ -408,7 +485,7 @@ const ColectarPrecios = () => {
       <form onSubmit={handleSubmit} className={styles.scanPanel}>
         <div className={styles.scanGroup}>
           <label className={styles.scanLabel} htmlFor="scanner-input">
-            Escaneá o escribí el código de barras
+            Escaneá o escribí el código de barras o número interno
           </label>
           <input
             id="scanner-input"
@@ -416,7 +493,7 @@ const ColectarPrecios = () => {
             type="text"
             value={codigoInput}
             onChange={(e) => setCodigoInput(e.target.value)}
-            placeholder="Esperando lectura del scanner..."
+            placeholder="Esperando lectura del scanner o código interno..."
             className={styles.scanInput}
             autoComplete="off"
           />
@@ -425,6 +502,42 @@ const ColectarPrecios = () => {
           Agregar
         </button>
       </form>
+
+      {/* 🌟 DESPLEGABLE PARA ELEGIR UNIDAD O BULTO/PACK CUANDO HAY MÚLTIPLES PRESENTACIONES */}
+      {opcionesPresentacion.length > 1 && (
+        <div className={styles.presentacionPanel}>
+          <span className={styles.presentacionLabel}>
+            Seleccioná presentación ({opcionesPresentacion[0]?.articulo}):
+          </span>
+          <select
+            value={presentacionElegida}
+            onChange={(e) => setPresentacionElegida(e.target.value)}
+            className={styles.presentacionSelect}
+          >
+            {opcionesPresentacion.map((op) => (
+              <option key={op.scanner} value={op.scanner}>
+                {describirPresentacion(op)} — Scanner {op.scanner} (${formatoPrecio(op.precioFinal)})
+              </option>
+            ))}
+          </select>
+          <div className={styles.presentacionActions}>
+            <button
+              type="button"
+              className={styles.btnPrimary}
+              onClick={confirmarPresentacionSeleccionada}
+            >
+              Confirmar
+            </button>
+            <button
+              type="button"
+              className={styles.btnGhost}
+              onClick={cancelarSelectorPresentacion}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ---------- CABECERA DE LISTA ---------- */}
       <div className={styles.listHeader}>
@@ -453,7 +566,6 @@ const ColectarPrecios = () => {
             <thead className={styles.thead}>
               <tr>
                 <th className={styles.th}>Scanner</th>
-                {/* 🌟 NUEVA COLUMNA: IDARTICULO */}
                 <th className={styles.th}>Cod. Int</th>
                 <th className={styles.th}>Artículo</th>
                 <th className={styles.th}>Precio final</th>
@@ -469,15 +581,10 @@ const ColectarPrecios = () => {
                   key={item.scanner}
                   className={`${styles.tr} ${item.error ? styles.trError : ""}`}
                 >
-                  {/* Código de Barras / Scanner */}
                   <td className={`${styles.td} ${styles.tdBold}`}>{item.scanner}</td>
-
-                  {/* 🌟 NUEVA CELDA: IDArticulo al lado de Scanner */}
                   <td className={styles.td}>
                     {item.error ? "-" : item.idArticulo || "-"}
                   </td>
-
-                  {/* Descripción del Artículo */}
                   <td className={styles.td}>
                     {item.error ? (
                       <span className={styles.errorText}>❌ Código no encontrado</span>
@@ -485,8 +592,6 @@ const ColectarPrecios = () => {
                       item.articulo
                     )}
                   </td>
-
-                  {/* Precio Final */}
                   <td className={styles.td}>
                     {!item.error && (
                       <span className={styles.precioFinal}>
@@ -494,15 +599,11 @@ const ColectarPrecios = () => {
                       </span>
                     )}
                   </td>
-
-                  {/* Badge Condición */}
                   <td className={styles.td}>
                     {!item.error && item.tieneCondicion && (
                       <span className={styles.badgeCondicion}>{item.condicionTexto}</span>
                     )}
                   </td>
-
-                  {/* Tipo de Etiqueta */}
                   <td className={styles.td}>
                     {!item.error && (
                       (() => {
@@ -516,8 +617,6 @@ const ColectarPrecios = () => {
                       })()
                     )}
                   </td>
-
-                  {/* Controles de Cantidad */}
                   <td className={styles.td}>
                     {!item.error && (
                       <div className={styles.cantidadControl}>
@@ -548,8 +647,6 @@ const ColectarPrecios = () => {
                       </div>
                     )}
                   </td>
-
-                  {/* Botón Eliminar */}
                   <td className={styles.td}>
                     <button
                       className={styles.btnDelete}
@@ -570,7 +667,7 @@ const ColectarPrecios = () => {
         <div className="seccion-impresion-portal">
           {(() => {
             const paginas = [];
-            const LIMITE_POR_HOJA = 12; // 🌟 CAMBIADO A 12 ETIQUETAS POR HOJA
+            const LIMITE_POR_HOJA = 12;
 
             for (let i = 0; i < etiquetasMapeadas.length; i += LIMITE_POR_HOJA) {
               paginas.push(etiquetasMapeadas.slice(i, i + LIMITE_POR_HOJA));
