@@ -199,16 +199,17 @@ function CambiosPrecios({
   ]);
 
   // --- SINCRONIZAR CONFIGURACIÓN DE IMPRESIÓN CUANDO CAMBIAN LOS DATOS FILTRADOS ---
-  useEffect(() => {
+    // --- SINCRONIZAR CONFIGURACIÓN DE IMPRESIÓN CUANDO CAMBIAN LOS DATOS FILTRADOS ---
+    useEffect(() => {
     setConfigImpresion(prev => {
       const nuevoEstado = { ...prev };
       let huboCambios = false;
 
       datosFiltradosYPagina.todosFiltrados.forEach(item => {
-        const id = String(item.IDArticulo).trim();
-        const uniqueId = `${id}-${item.Lista}`; 
-        if (!nuevoEstado[uniqueId]) {
-          nuevoEstado[uniqueId] = { seleccionado: true, cantidad: 1 };
+        // 🌟 AGREGAMOS EL SCANNER PARA DIFERENCIAR BULTOS DEL MISMO ARTÍCULO
+        const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}-${item.Scanner}`; 
+        if (!nuevoEstado[idUnico]) {
+          nuevoEstado[idUnico] = { seleccionado: true, cantidad: 1 };
           huboCambios = true;
         }
       });
@@ -242,7 +243,7 @@ function CambiosPrecios({
   const todosSeleccionados = useMemo(() => {
     if (datosFiltradosYPagina.todosFiltrados.length === 0) return false;
     return datosFiltradosYPagina.todosFiltrados.every(item => {
-      const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}`;
+      const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}-${item.Scanner}`;
       return configImpresion[idUnico]?.seleccionado ?? true;
     });
   }, [datosFiltradosYPagina.todosFiltrados, configImpresion]);
@@ -252,7 +253,7 @@ function CambiosPrecios({
     setConfigImpresion(prev => {
       const actualizado = { ...prev };
       datosFiltradosYPagina.todosFiltrados.forEach(item => {
-        const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}`;
+        const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}-${item.Scanner}`;
         const cantActual = actualizado[idUnico]?.cantidad || 1;
         actualizado[idUnico] = { seleccionado: nuevoValor, cantidad: cantActual };
       });
@@ -263,7 +264,7 @@ function CambiosPrecios({
   // --- CÁLCULO DE TOTAL DE ETIQUETAS A IMPRIMIR ---
   const totalEtiquetasAImprimir = useMemo(() => {
     return datosFiltradosYPagina.todosFiltrados.reduce((acc, item) => {
-      const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}`;
+      const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}-${item.Scanner}`;
       const conf = configImpresion[idUnico] || { seleccionado: true, cantidad: 1 };
       return conf.seleccionado ? acc + conf.cantidad : acc;
     }, 0);
@@ -528,7 +529,7 @@ function CambiosPrecios({
           </thead>
           <tbody>
             {datosFiltradosYPagina.paginados.map((item, idx) => {
-              const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}`;
+              const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}-${item.Scanner}`;
               const conf = configImpresion[idUnico] || { seleccionado: true, cantidad: 1 };
 
               return (
@@ -658,7 +659,7 @@ function CambiosPrecios({
             const etiquetasMapeadas = [];
 
             datosFiltradosYPagina.todosFiltrados.forEach((item) => {
-              const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}`;
+              const idUnico = `${String(item.IDArticulo).trim()}-${item.Lista}-${item.Scanner}`;
               const conf = configImpresion[idUnico] || { seleccionado: true, cantidad: 1 };
 
               if (!conf.seleccionado) return;
